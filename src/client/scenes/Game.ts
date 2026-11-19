@@ -1,161 +1,153 @@
 import { Scene } from 'phaser';
-import * as Phaser from 'phaser';
-import { IncrementResponse, DecrementResponse, InitResponse } from '../../shared/api';
 
 export class Game extends Scene {
-  camera: Phaser.Cameras.Scene2D.Camera;
-  background: Phaser.GameObjects.Image;
-  msg_text: Phaser.GameObjects.Text;
-  count: number = 0;
-  countText: Phaser.GameObjects.Text;
-  incButton: Phaser.GameObjects.Text;
-  decButton: Phaser.GameObjects.Text;
-  goButton: Phaser.GameObjects.Text;
+  score: number = 0;
+  highScore: number = 1250;
+  wave: number = 1;
+  playerHealth: number = 100;
+  bombStock: number = 2;
+  laserLevel: number = 1;
+  gameOver: boolean = false;
+  lastFired: number = 0;
+  fireRateMs: number = 180;
+
+  player!: Phaser.Physics.Arcade.Sprite;
+  playerLasers!: Phaser.Physics.Arcade.Group;
+  enemyLasers!: Phaser.Physics.Arcade.Group;
+  enemies!: Phaser.Physics.Arcade.Group;
+  pickups!: Phaser.Physics.Arcade.Group;
+  starfield: Phaser.GameObjects.Arc[] = [];
+
+  hudScore!: Phaser.GameObjects.Text;
+  hudWave!: Phaser.GameObjects.Text;
+  hudHealth!: Phaser.GameObjects.Text;
+  hudBombs!: Phaser.GameObjects.Text;
+
+  cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  keyW!: Phaser.Input.Keyboard.Key;
+  keyA!: Phaser.Input.Keyboard.Key;
+  keyS!: Phaser.Input.Keyboard.Key;
+  keyD!: Phaser.Input.Keyboard.Key;
+  keySpace!: Phaser.Input.Keyboard.Key;
+  keyB!: Phaser.Input.Keyboard.Key;
+  keyR!: Phaser.Input.Keyboard.Key;
 
   constructor() {
     super('Game');
   }
 
   create() {
-    // Configure camera & background
-    this.camera = this.cameras.main;
-    this.camera.setBackgroundColor(0x222222);
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor(0x020617);
 
-    // Optional: semi-transparent background image if one has been loaded elsewhere
-    this.background = this.add.image(512, 384, 'background').setAlpha(0.25);
+    // Parallax Starfield
+    for (let i = 0; i < 90; i++) {
+      const star = this.add.circle(
+        Phaser.Math.Between(0, width),
+        Phaser.Math.Between(0, height),
+        Phaser.Math.FloatBetween(0.8, 2.4),
+        0x38bdf8,
+        Phaser.Math.FloatBetween(0.3, 0.9)
+      );
+      (star as any).speed = star.radius * 0.9;
+      this.starfield.push(star);
+    }
 
-    /* -------------------------------------------
-     *  UI Elements
-     * ------------------------------------------- */
+    // Player Ship (Procedural Cyan Vessel)
+    this.player = this.physics.add.sprite(width / 2, height - 100, 'playerShip');
+    this.player.setCollideWorldBounds(true);
+    this.player.setDrag(800);
+    this.player.setMaxVelocity(380);
 
-    // Display the current count
-    this.countText = this.add
-      .text(512, 340, `Count: ${this.count}`, {
-        fontFamily: 'Arial Black',
-        fontSize: 56,
-        color: '#ffd700',
-        stroke: '#000000',
-        strokeThickness: 10,
-      })
-      .setOrigin(0.5);
+    // Physics Groups
+    this.playerLasers = this.physics.add.group();
+    this.enemyLasers = this.physics.add.group();
+    this.enemies = this.physics.add.group();
+    this.pickups = this.physics.add.group();
 
-    // Fetch the initial counter value from server and update UI
-    void (async () => {
-      try {
-        const response = await fetch('/api/init');
-        if (!response.ok) throw new Error(`API error: ${response.status}`);
+    // Input Keys
+    if (this.input.keyboard) {
+      this.cursors = this.input.keyboard.createCursorKeys();
+      this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+      this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
+      this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+      this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
+      this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+      this.keyB = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.B);
+      this.keyR = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+    }
 
-        const data = (await response.json()) as InitResponse;
-        this.count = data.count;
-        this.updateCountText();
-      } catch (error) {
-        console.error('Failed to fetch initial count:', error);
-      }
-    })();
-
-    // Button styling helper
-    const createButton = (y: number, label: string, color: string, onClick: () => void) => {
-      const button = this.add
-        .text(512, y, label, {
-          fontFamily: 'Arial Black',
-          fontSize: 36,
-          color: color,
-          backgroundColor: '#444444',
-          padding: {
-            x: 25,
-            y: 12,
-          } as Phaser.Types.GameObjects.Text.TextPadding,
-        })
-        .setOrigin(0.5)
-        .setInteractive({ useHandCursor: true })
-        .on('pointerover', () => button.setStyle({ backgroundColor: '#555555' }))
-        .on('pointerout', () => button.setStyle({ backgroundColor: '#444444' }))
-        .on('pointerdown', onClick);
-      return button;
-    };
-
-    // Increment button
-    this.incButton = createButton(this.scale.height * 0.55, 'Increment', '#00ff00', async () => {
-      try {
-        const response = await fetch('/api/increment', { method: 'POST' });
-        if (!response.ok) throw new Error(`API error: ${response.status}`);
-
-        const data = (await response.json()) as IncrementResponse;
-        this.count = data.count;
-        this.updateCountText();
-      } catch (error) {
-        console.error('Failed to increment count:', error);
-      }
+    // HUD Text
+    this.hudScore = this.add.text(24, 24, 'SCORE: 0', {
+      fontFamily: 'monospace',
+      fontSize: '18px',
+      color: '#22d3ee',
     });
 
-    // Decrement button
-    this.decButton = createButton(this.scale.height * 0.65, 'Decrement', '#ff5555', async () => {
-      try {
-        const response = await fetch('/api/decrement', { method: 'POST' });
-        if (!response.ok) throw new Error(`API error: ${response.status}`);
-
-        const data = (await response.json()) as DecrementResponse;
-        this.count = data.count;
-        this.updateCountText();
-      } catch (error) {
-        console.error('Failed to decrement count:', error);
-      }
+    this.hudWave = this.add.text(24, 50, 'WAVE: 1', {
+      fontFamily: 'monospace',
+      fontSize: '14px',
+      color: '#a855f7',
     });
 
-    // Game Over button – navigates to the GameOver scene
-    this.goButton = createButton(this.scale.height * 0.75, 'Game Over', '#ffffff', () => {
-      this.scene.start('GameOver');
+    this.hudHealth = this.add.text(width - 220, 24, 'SHIELD: 100%', {
+      fontFamily: 'monospace',
+      fontSize: '14px',
+      color: '#10b981',
     });
 
-    // Setup responsive layout
-    this.updateLayout(this.scale.width, this.scale.height);
-    this.scale.on('resize', (gameSize: Phaser.Structs.Size) => {
-      const { width, height } = gameSize;
-      this.updateLayout(width, height);
+    this.hudBombs = this.add.text(width - 220, 50, '40Hz BOMBS: ⚡ ⚡', {
+      fontFamily: 'monospace',
+      fontSize: '14px',
+      color: '#f59e0b',
     });
-
-    // No automatic navigation to GameOver – users can stay in this scene.
   }
 
-  updateLayout(width: number, height: number) {
-    // Resize camera viewport to avoid black bars
-    this.cameras.resize(width, height);
+  update(time: number) {
+    if (this.gameOver) return;
 
-    // Center and scale background image to cover screen
-    if (this.background) {
-      this.background.setPosition(width / 2, height / 2);
-      if (this.background.width && this.background.height) {
-        const scale = Math.max(width / this.background.width, height / this.background.height);
-        this.background.setScale(scale);
-      }
+    // Movement
+    let vx = 0;
+    let vy = 0;
+    const speed = 320;
+
+    if (this.cursors?.left.isDown || this.keyA?.isDown) vx -= speed;
+    if (this.cursors?.right.isDown || this.keyD?.isDown) vx += speed;
+    if (this.cursors?.up.isDown || this.keyW?.isDown) vy -= speed;
+    if (this.cursors?.down.isDown || this.keyS?.isDown) vy += speed;
+
+    this.player.setVelocity(vx, vy);
+
+    // Firing Weapons
+    if (this.keySpace?.isDown && time > this.lastFired + this.fireRateMs) {
+      this.fireLaser();
+      this.lastFired = time;
     }
 
-    // Calculate a scale factor relative to a 1024 × 768 reference resolution.
-    // We only shrink on smaller screens – never enlarge above 1×.
-    const scaleFactor = Math.min(Math.min(width / 1024, height / 768), 1);
-
-    if (this.countText) {
-      this.countText.setPosition(width / 2, height * 0.45);
-      this.countText.setScale(scaleFactor);
-    }
-
-    if (this.incButton) {
-      this.incButton.setPosition(width / 2, height * 0.55);
-      this.incButton.setScale(scaleFactor);
-    }
-
-    if (this.decButton) {
-      this.decButton.setPosition(width / 2, height * 0.65);
-      this.decButton.setScale(scaleFactor);
-    }
-
-    if (this.goButton) {
-      this.goButton.setPosition(width / 2, height * 0.75);
-      this.goButton.setScale(scaleFactor);
+    // Kinetic Stomp Bomb
+    if (Phaser.Input.Keyboard.JustDown(this.keyB)) {
+      this.triggerKineticBomb();
     }
   }
 
-  updateCountText() {
-    this.countText.setText(`Count: ${this.count}`);
+  fireLaser() {
+    const x = this.player.x;
+    const y = this.player.y - 20;
+    const b1 = this.playerLasers.create(x - 12, y, 'playerLaser');
+    const b2 = this.playerLasers.create(x + 12, y, 'playerLaser');
+    b1.setVelocityY(-620);
+    b2.setVelocityY(-620);
+  }
+
+  triggerKineticBomb() {
+    if (this.bombStock <= 0) return;
+    this.bombStock -= 1;
+    this.hudBombs.setText('40Hz BOMBS: ' + '⚡ '.repeat(this.bombStock));
+
+    fetch('/api/stomp-bomb', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: 120.0, x: this.player.x, y: this.player.y })
+    }).catch(() => {});
   }
 }
