@@ -33,8 +33,7 @@ const ARCADE_HTML = `<!doctype html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AETHERIUM NEXUS // CYBER PULSE DEFENDER (PHASER 3)</title>
-  <script src="https://cdn.jsdelivr.net/npm/phaser@3.87.0/dist/phaser.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="/vendor/phaser.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     body {
@@ -855,6 +854,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   const url = new URL(req.url || "/", `http://localhost:${PORT}`);
+
+  if (url.pathname === "/vendor/phaser.min.js" && req.method === "GET") {
+    const phaserBundlePath = path.join(__dirname, "node_modules", "phaser3", "dist", "phaser.min.js");
+    if (!fs.existsSync(phaserBundlePath)) {
+      res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("The local Phaser dependency is not installed. Run npm install in this app directory.");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=31536000, immutable" });
+    fs.createReadStream(phaserBundlePath).pipe(res);
+    return;
+  }
 
   if (url.pathname === "/api/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
