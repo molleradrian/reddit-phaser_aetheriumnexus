@@ -8,10 +8,17 @@ body {
 #app {
   width: 100%;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
 #game-container {
   width: 100%;
   height: 100%;
+}
+
+/* Preserve a clear keyboard focus ring when utility classes suppress outlines. */
+:where(a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]):focus-visible {
+  outline: 3px solid Highlight !important;
+  outline-offset: 3px !important;
 }

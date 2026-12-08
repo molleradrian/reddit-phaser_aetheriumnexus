@@ -24,7 +24,14 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 const StartGame = (parent: string) => {
-  return new Game({ ...config, parent });
+  const game = new Game({ ...config, parent });
+  game.canvas.setAttribute('role', 'application');
+  game.canvas.setAttribute(
+    'aria-label',
+    'Cyber Pulse Defender game. Use arrow keys or W A S D to move, Space to fire, B to use a bomb, and R to restart.'
+  );
+  game.canvas.tabIndex = 0;
+  return game;
 };
 
 document.addEventListener('DOMContentLoaded', () => {
